@@ -41,8 +41,26 @@ def esc(s):
     return html.escape(str(s or ""))
 
 
-prs = gh("pr", "list", "-R", R, "--state", "open", "--limit", "300", "--json",
-         "number,title,author,isDraft,labels,mergeable,headRefOid,createdAt,updatedAt,reviews,comments,url,baseRefName,statusCheckRollup,closingIssuesReferences,files")
+def fetch_open_prs():
+    """Open PRs with all fields. One query for everything times out at GitHub (HTTP 502/504) once
+    about 90 PRs are open, so take the light fields first and each heavy group in its own query."""
+    base = "number,title,author,isDraft,labels,mergeable,headRefOid,createdAt,updatedAt,url,baseRefName,closingIssuesReferences"
+    rows = {p["number"]: p for p in gh("pr", "list", "-R", R, "--state", "open", "--limit", "300", "--json", base)}
+    for group in ("reviews", "comments", "files", "statusCheckRollup"):
+        for attempt in range(3):
+            try:
+                for p in gh("pr", "list", "-R", R, "--state", "open", "--limit", "300", "--json", "number," + group):
+                    if p["number"] in rows:
+                        rows[p["number"]][group] = p.get(group) or []
+                break
+            except RuntimeError:
+                if attempt == 2:
+                    for p in rows.values():
+                        p.setdefault(group, [])
+    return list(rows.values())
+
+
+prs = fetch_open_prs()
 PRIOS = ["P1", "P2", "P3", "P4", "P5", "P6", "P7", "P8", "P9", "P?"]
 try:
     _iss = gh("issue", "list", "-R", R, "--state", "all", "--limit", "1500", "--search", "sort:updated-desc",
