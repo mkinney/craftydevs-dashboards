@@ -75,12 +75,31 @@ for s in subs:
     rows.append((s["number"], s["title"], s["html_url"], k, txt, prs, [l["name"] for l in s.get("labels", [])]))
 bugs = [i for i in area if any(l["name"] == "bug" for l in i["labels"])]
 
-# Ranked family table from the tracking issue body: | rank | family | ... |
-fam = []
+# Ranked family table from the tracking issue body (header row: family | controls in kg | facts | common | tester | rank)
+fam, hdr = [], None
 for line in track["body"].splitlines():
+    if not line.strip().startswith("|"):
+        hdr = None if not line.strip() else hdr
+        continue
     c = [x.strip() for x in line.strip().strip("|").split("|")]
-    if len(c) >= 4 and re.fullmatch(r"\d+(–\d+)?", c[0] or ""):
-        fam.append(c)
+    if c and c[0].lower() == "family":
+        hdr = [h.lower() for h in c]; continue
+    if hdr and not set(c[0]) <= set("-: ") and len(c) == len(hdr):
+        fam.append(dict(zip(hdr, c)))
+fam.sort(key=lambda f: int(re.match(r"\d+", f.get("rank", "99") or "99").group()) if re.match(r"\d+", f.get("rank", "") or "") else 99)
+STOP = {"and", "the", "of", "post", "posts", "older", "gaps", "lathe", "mill", "mills", "classic"}
+
+
+def keys(name):
+    return [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]+", name) if w.lower() not in STOP][:2]
+
+
+def belongs(f, title, num):
+    if f"#{num}" in f["family"]:
+        return True
+    k = keys(f["family"])
+    return bool(k) and k[0] in title.lower()
+
 
 ORDER = ["review", "work", "open", "blocked", "drafted", "supported"]
 COL = {"review": "#8957e5", "work": "#d29922", "open": "#3fb950", "blocked": "#f85149", "drafted": "#58a6ff",
@@ -93,15 +112,40 @@ def pill(k, t):
     return f'<span class="pill" style="background:{COL[k]}">{esc(t)}</span>'
 
 
-trs = "".join(
-    f'<tr><td><a href="{esc(u)}">#{n}</a></td><td>{esc(t)}</td><td>{pill(k, txt)}</td>'
-    f'<td>{" ".join(f"<a href=\"{esc(p["url"])}\">#{p["number"]}</a> ({esc(p["state"].lower())})" for p in prs) or "-"}</td>'
-    f'<td class="lab">{esc(", ".join(x for x in labs if x.startswith(("P", "effort"))))}</td></tr>'
-    for n, t, u, k, txt, prs, labs in sorted(rows, key=lambda r: (ORDER.index(r[3]), r[0])))
-btrs = "".join(f'<tr><td><a href="{esc(b["url"])}">#{b["number"]}</a></td><td>{esc(b["title"])}</td>'
-               f'<td class="lab">{esc(", ".join(l["name"] for l in b["labels"] if l["name"].startswith("P")))}</td></tr>'
-               for b in bugs) or '<tr><td colspan="3">none open</td></tr>'
-ftrs = "".join("<tr>" + "".join(f"<td>{esc(x)}</td>" for x in c[:6]) + "</tr>" for c in fam)
+used, groups = set(), []
+for f in fam:
+    mine = [r for r in rows if r[0] not in used and belongs(f, r[1], r[0])]
+    bugs_f = [b for b in bugs if b["number"] not in used and belongs(f, b["title"], b["number"])]
+    used.update(r[0] for r in mine); used.update(b["number"] for b in bugs_f)
+    groups.append((f, mine, bugs_f))
+other = [r for r in rows if r[0] not in used]
+other_bugs = [b for b in bugs if b["number"] not in used]
+
+
+def issue_li(n, t, u, k, txt, prs, labs):
+    pr = " ".join(f'<a href="{esc(p["url"])}">PR #{p["number"]}</a> ({esc(p["state"].lower())})' for p in prs)
+    return (f'<li>{pill(k, txt)} <a href="{esc(u)}">#{n}</a> {esc(t)}'
+            f'{" · " + pr if pr else ""} <span class="lab">{esc(", ".join(x for x in labs if x.startswith(("P", "effort"))))}</span></li>')
+
+
+def bug_li(b):
+    pr = ", ".join(l["name"] for l in b["labels"] if l["name"].startswith("P"))
+    return f'<li><span class="pill" style="background:#cf222e">defect</span> <a href="{esc(b["url"])}">#{b["number"]}</a> {esc(b["title"])} <span class="lab">{esc(pr)}</span></li>'
+
+
+def fam_card(f, mine, bugs_f):
+    meta = " · ".join(x for x in (f"facts {f.get('facts (verified %)', '')}", f"common: {f.get('common in shops', '')}",
+                                     f"tester: {f.get('tester', '')}") if x.split(": ")[-1].strip())
+    items = "".join(issue_li(*r) for r in sorted(mine, key=lambda r: r[0])) + "".join(bug_li(b) for b in bugs_f)
+    body = f"<ul>{items}</ul>" if items else '<p class="none">No issue yet: comes in a later wave.</p>'
+    filed = "filed" if mine else "todo"
+    return (f'<div class="fam {filed}"><div class="fh"><span class="rk">{esc(f.get("rank", ""))}</span>'
+            f'<b>{esc(f["family"])}</b><span class="lab">{esc(meta)}</span></div>{body}</div>')
+
+
+fams_html = "".join(fam_card(*g) for g in groups if g[1] or g[2]) + (
+    "".join(fam_card({"family": "Other post issues", "rank": ""}, other, other_bugs) for _ in [0]) if other or other_bugs else "")
+todo_html = "".join(fam_card(*g) for g in groups if not g[1] and not g[2])
 summary = " · ".join(f'{pill(k, k)} {counts[k]}' for k in ORDER)
 
 A = 'style="color:inherit;text-decoration:none;opacity:.8"'
@@ -129,19 +173,18 @@ header{{display:flex;flex-wrap:wrap;gap:12px;align-items:center}}h1{{margin:0;fo
 table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid var(--line);padding:6px 10px;text-align:left;vertical-align:top}}
 tr:last-child td{{border-bottom:0}}th{{color:var(--mut);font-weight:600;font-size:12px}}
 .pill{{display:inline-block;padding:1px 8px;border-radius:10px;color:#fff;font-size:12px;white-space:nowrap}}.lab{{color:var(--mut);font-size:12px}}
-p.note{{margin:6px 0;color:var(--mut);font-size:13px;max-width:900px}}
+ul{{margin:0;padding:6px 12px 10px 34px}}li{{margin:3px 0}}.fam{{background:var(--card);border:1px solid var(--line);border-radius:10px;margin:8px 0;overflow:hidden}}.fam.todo{{opacity:.85}}.fh{{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;padding:8px 12px;border-bottom:1px solid var(--line)}}.fam.todo .fh{{border-bottom:0}}.rk{{display:inline-block;min-width:22px;text-align:center;border-radius:6px;background:var(--line);font-size:12px;padding:0 4px}}.none{{margin:0;padding:0 12px 8px 46px;color:var(--mut);font-size:13px}}.fam.todo .none{{display:none}}p.note{{margin:6px 0;color:var(--mut);font-size:13px;max-width:900px}}
 .theme{{display:inline-flex;flex:0 0 auto;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}}.theme button{{margin:0;padding:3px 9px;border:0;border-radius:0;background:transparent;color:var(--mut);font:inherit;font-size:12px;cursor:pointer}}.theme button+button{{border-left:1px solid var(--line)}}.theme button:hover{{color:var(--fg)}}.theme button[aria-pressed=true]{{background:var(--fg);color:var(--bg)}}.theme.r{{margin-left:auto}}
 </style></head><body>{NAV}<main><header><h1>CamCraft post coverage</h1>
 <span class="sub">tracking issue <a href="{esc(track["url"])}">#{TRACK}</a> · {len(rows)} post issues · updated <span class="ago" data-ts="{now}">{now}</span></span>{THEME_BTNS}</header>
 <p class="note">One issue per machine control, each with a dialect sheet (codes, cycles, quirks, with manual pages), so anyone can
 work it. A post is <b>drafted</b> when it merges and <b>supported</b> after a real-machine dry run is reported. Posts change G-code,
 so each one merges only with the maintainer's word.</p>
-<h2>Post issues ({len(rows)})</h2><p class="note">{summary}</p>
-<div class="card"><table><tr><th>Issue</th><th>Control</th><th>Stage</th><th>PRs</th><th>Labels</th></tr>{trs}</table></div>
-<h2>Post defects (open bugs, area:post)</h2><div class="card"><table><tr><th>Issue</th><th>Title</th><th>Priority</th></tr>{btrs}</table></div>
-<h2>All control families, ranked</h2><p class="note">From the tracking issue: ranked by "a community owner can test it", then how
-common the control is, then how much the knowledge graph holds. Families without an issue yet come in the next waves.</p>
-<div class="card"><table><tr><th>Rank</th><th>Family</th><th colspan="4">Details (from #{TRACK})</th></tr>{ftrs}</table></div></main>
+<h2>By control family: issues filed ({len(rows)} post issues)</h2><p class="note">{summary}</p>
+{fams_html}
+<h2>Not filed yet (next waves, in rank order)</h2><p class="note">Ranked by "a community owner can test it", then how common the
+control is, then how much the knowledge graph holds.</p>
+{todo_html}</main>
 <script>(function(){{function t(){{document.querySelectorAll(".ago").forEach(function(e){{var m=Math.max(0,Math.round((Date.now()-Date.parse(e.dataset.ts))/60000));e.textContent=m<60?m+" min ago":Math.round(m/60)+" h ago"}})}}t();setInterval(t,30000)}})();</script>{THEME_JS}
 </body></html>"""
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
