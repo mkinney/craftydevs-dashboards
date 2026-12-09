@@ -12,6 +12,7 @@ Live at [craftydevs.org](https://craftydevs.org/):
 | [CamCraft stats](https://craftydevs.org/camcraft/status/stats.html) | `camcraft_stats.py` | hourly | ~7 GraphQL points per run |
 | [SolidCraft PR board](https://craftydevs.org/solidcraft/status/) | `solidcraft_board.py` | every 15 minutes | ~3 GraphQL points per run |
 | [SolidCraft stats](https://craftydevs.org/solidcraft/status/stats.html) | `solidcraft_stats.py` | hourly | ~130 search calls, paced to stay under 30/minute (~6 min per run) |
+| [CamCraft post coverage](https://craftydevs.org/camcraft/status/posts.html) | `camcraft_posts.py` | every 15 minutes | ~10 REST + 1 GraphQL per post issue |
 | [Compute](https://craftydevs.org/camcraft/status/compute.html) | `compute_page.py` | every 15 minutes | none (reads local samples) |
 | [craftydevs.org](https://craftydevs.org/) | `site/index.html` (static) | - | - |
 
