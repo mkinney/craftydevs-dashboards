@@ -135,7 +135,7 @@ def bug_li(b):
 
 def fam_card(f, mine, bugs_f):
     meta = " · ".join(x for x in (f"facts {f.get('facts (verified %)', '')}", f"common: {f.get('common in shops', '')}",
-                                     f"tester: {f.get('tester', '')}") if x.split(": ")[-1].strip())
+                                     f"tester: {f.get('tester', '')}") if x.split(" ", 1)[-1].split(": ")[-1].strip())
     items = "".join(issue_li(*r) for r in sorted(mine, key=lambda r: r[0])) + "".join(bug_li(b) for b in bugs_f)
     body = f"<ul>{items}</ul>" if items else '<p class="none">No issue yet: comes in a later wave.</p>'
     filed = "filed" if mine else "todo"
@@ -144,7 +144,7 @@ def fam_card(f, mine, bugs_f):
 
 
 fams_html = "".join(fam_card(*g) for g in groups if g[1] or g[2]) + (
-    "".join(fam_card({"family": "Other post issues", "rank": ""}, other, other_bugs) for _ in [0]) if other or other_bugs else "")
+    "".join(fam_card({"family": "General post defects (not tied to one control)", "rank": ""}, other, other_bugs) for _ in [0]) if other or other_bugs else "")
 todo_html = "".join(fam_card(*g) for g in groups if not g[1] and not g[2])
 summary = " · ".join(f'{pill(k, k)} {counts[k]}' for k in ORDER)
 
