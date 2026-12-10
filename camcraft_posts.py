@@ -94,11 +94,22 @@ def keys(name):
     return [w.lower() for w in re.findall(r"[A-Za-z][A-Za-z0-9-]+", name) if w.lower() not in STOP][:2]
 
 
-def belongs(f, title, num):
+def _flat(s):
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def belongs(f, title, num, strict=False):
+    # 2026-12-10: strict = the family's first word leads the issue's subject ("post: EMCO WinNC - Fanuc ..." is EMCO,
+    # not FANUC); hyphens and spaces are ignored (WinPC-NC = WinPCNC). The loose pass (first word anywhere) runs after.
     if f"#{num}" in f["family"]:
         return True
     k = keys(f["family"])
-    return bool(k) and k[0] in title.lower()
+    if not k:
+        return False
+    subj = re.sub(r"^\s*(posts?|machine file and post|post and machine)\s*:?\s*", "", title, flags=re.I)
+    if strict:
+        return _flat(subj).startswith(_flat(k[0]))
+    return _flat(k[0]) in _flat(title)
 
 
 ORDER = ["review", "work", "open", "blocked", "drafted", "supported"]
@@ -112,12 +123,14 @@ def pill(k, t):
     return f'<span class="pill" style="background:{COL[k]}">{esc(t)}</span>'
 
 
-used, groups = set(), []
-for f in fam:
-    mine = [r for r in rows if r[0] not in used and belongs(f, r[1], r[0])]
-    bugs_f = [b for b in bugs if b["number"] not in used and belongs(f, b["title"], b["number"])]
-    used.update(r[0] for r in mine); used.update(b["number"] for b in bugs_f)
-    groups.append((f, mine, bugs_f))
+used, got = set(), {i: ([], []) for i in range(len(fam))}
+for strict in (True, False):   # 2026-12-10: subject-leading matches first, so a broad family cannot take them
+    for i, f in enumerate(fam):
+        mine = [r for r in rows if r[0] not in used and belongs(f, r[1], r[0], strict)]
+        bugs_f = [b for b in bugs if b["number"] not in used and belongs(f, b["title"], b["number"], strict)]
+        used.update(r[0] for r in mine); used.update(b["number"] for b in bugs_f)
+        got[i][0].extend(mine); got[i][1].extend(bugs_f)
+groups = [(f, got[i][0], got[i][1]) for i, f in enumerate(fam)]
 other = [r for r in rows if r[0] not in used]
 other_bugs = [b for b in bugs if b["number"] not in used]
 
