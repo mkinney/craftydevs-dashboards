@@ -99,6 +99,8 @@ def _flat(s):
 
 
 def belongs(f, title, num, strict=False):
+    if strict == "explicit":   # 2026-12-11: a family row that names its issue (#N) owns it before any keyword pass
+        return f"#{num}" in f["family"]
     # 2026-12-10: strict = the family's first word leads the issue's subject ("post: EMCO WinNC - Fanuc ..." is EMCO,
     # not FANUC); hyphens and spaces are ignored (WinPC-NC = WinPCNC). The loose pass (first word anywhere) runs after.
     if f"#{num}" in f["family"]:
@@ -124,7 +126,7 @@ def pill(k, t):
 
 
 used, got = set(), {i: ([], []) for i in range(len(fam))}
-for strict in (True, False):   # 2026-12-10: subject-leading matches first, so a broad family cannot take them
+for strict in ("explicit", True, False):   # 2026-12-10: subject-leading matches first, so a broad family cannot take them
     for i, f in enumerate(fam):
         mine = [r for r in rows if r[0] not in used and belongs(f, r[1], r[0], strict)]
         bugs_f = [b for b in bugs if b["number"] not in used and belongs(f, b["title"], b["number"], strict)]
