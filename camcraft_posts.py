@@ -63,14 +63,36 @@ def linked_prs(n):
     return out
 
 
+
+def linked_prs_all(nums):
+    """linked_prs for many issues, 40 per GraphQL request (aliases)."""
+    out = {}
+    frag = ('timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],last:30){nodes{...on CrossReferencedEvent{source{...on PullRequest'
+            '{number state url title}}}}}')
+    for i in range(0, len(nums), 40):
+        part = nums[i:i + 40]
+        q = 'query{repository(owner:"NeoTech",name:"Camcraft"){' + " ".join(
+            f"i{n}:issue(number:{int(n)}){{{frag}}}" for n in part) + "}}"
+        d = gh("api", "graphql", "-f", f"query={q}")
+        repo = d["data"]["repository"]
+        for n in part:
+            seen, lst = set(), []
+            for x in ((repo.get(f"i{n}") or {}).get("timelineItems") or {}).get("nodes", []):
+                src = x.get("source") or {}
+                if src.get("number") and src["number"] not in seen:
+                    seen.add(src["number"]); lst.append(src)
+            out[n] = lst
+    return out
+
 track = gh("issue", "view", str(TRACK), "-R", R, "--json", "title,body,url")
 subs = gh("api", f"repos/{R}/issues/{TRACK}/sub_issues", "--paginate")
 sub_nums = {s["number"] for s in subs}
 area = gh("issue", "list", "-R", R, "--label", "area:post", "--state", "open", "--limit", "500",
           "--json", "number,title,labels,url,state,createdAt")
 rows = []
+LINKED = linked_prs_all([s["number"] for s in subs])   # 2026-12-11: one GraphQL call per 40 issues, not one per issue (rate limits)
 for s in subs:
-    prs = linked_prs(s["number"])
+    prs = LINKED.get(s["number"], [])
     k, txt = stage({"state": s["state"], "labels": s.get("labels", [])}, prs)
     rows.append((s["number"], s["title"], s["html_url"], k, txt, prs, [l["name"] for l in s.get("labels", [])]))
 bugs = [i for i in area if any(l["name"] == "bug" for l in i["labels"])]
