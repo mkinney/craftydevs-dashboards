@@ -39,7 +39,7 @@ def stage(issue, prs):
     """Where one post issue is, from GitHub only."""
     labels = {l["name"] for l in issue.get("labels", [])}
     if issue.get("state") == "CLOSED" or issue.get("state") == "closed":
-        return ("supported", "supported") if "supported" in labels else ("drafted", "merged: drafted")
+        return ("supported", "machine-tested") if "supported" in labels else ("drafted", "in CamCraft · not machine-tested")
     if any(p["state"] == "OPEN" for p in prs) or "in-review" in labels:
         return ("review", "PR in review")
     if "claimed" in labels:
