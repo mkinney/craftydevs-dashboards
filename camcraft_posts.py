@@ -49,26 +49,22 @@ def stage(issue, prs):
     return ("open", "open: free to pick")
 
 
-def linked_prs(n):
-    q = ('query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){timelineItems('
-         'itemTypes:[CROSS_REFERENCED_EVENT],last:30){nodes{...on CrossReferencedEvent{source{...on PullRequest'
-         '{number state url title}}}}}}}}')
-    d = gh("api", "graphql", "-f", f"query={q}", "-f", "o=NeoTech", "-f", "r=Camcraft", "-F", f"n={n}")
-    nodes = d["data"]["repository"]["issue"]["timelineItems"]["nodes"]
-    seen, out = set(), []
-    for x in nodes:
-        s = x.get("source") or {}
-        if s.get("number") and s["number"] not in seen:
-            seen.add(s["number"]); out.append(s)
-    return out
-
+def works_on(pr, n):
+    """True when the PR says that it works on issue n: its title names #n, or its body has "Fixes #n", "Refs #n" or a
+    list after such a word. A bare mention is not work: #6903 (Brother CNC-A00) names #1980 (C00/D00) only to say
+    that it is another control, and #7301 (Fanuc) only compares with the Centroid post #6316."""
+    if re.search(rf"#{n}\b", pr.get("title") or ""):
+        return True
+    word = r"(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?|refs?|references|part of|implements?|issues?)"
+    return bool(re.search(rf"\b{word}\b:?\s*(?:(?:NeoTech/Camcraft)?#\d+(?:\s*,\s*|\s+and\s+|\s+))*(?:NeoTech/Camcraft)?#{n}\b",
+                          pr.get("body") or "", re.I))
 
 
 def linked_prs_all(nums):
     """linked_prs for many issues, 40 per GraphQL request (aliases)."""
     out = {}
     frag = ('timelineItems(itemTypes:[CROSS_REFERENCED_EVENT],last:30){nodes{...on CrossReferencedEvent{source{...on PullRequest'
-            '{number state url title}}}}}')
+            '{number state url title body}}}}}')
     for i in range(0, len(nums), 40):
         part = nums[i:i + 40]
         q = 'query{repository(owner:"NeoTech",name:"Camcraft"){' + " ".join(
@@ -79,7 +75,7 @@ def linked_prs_all(nums):
             seen, lst = set(), []
             for x in ((repo.get(f"i{n}") or {}).get("timelineItems") or {}).get("nodes", []):
                 src = x.get("source") or {}
-                if src.get("number") and src["number"] not in seen:
+                if src.get("number") and src["number"] not in seen and works_on(src, n):
                     seen.add(src["number"]); lst.append(src)
             out[n] = lst
     return out
